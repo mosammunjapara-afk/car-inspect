@@ -39,7 +39,7 @@ async function fetchWithProgress(url, onProgress) {
     const hit = await cache.match(url);
     if (hit) {
       const buf = new Uint8Array(await hit.arrayBuffer());
-      onProgress(buf.length, buf.length);
+      onProgress(buf.length);
       return buf;
     }
   } catch {
@@ -53,40 +53,47 @@ async function fetchWithProgress(url, onProgress) {
 async function download(url, onProgress) {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const total = Number(res.headers.get('content-length')) || 0;
-  if (!res.body || !total) {
+  if (!res.body) {
     const buf = new Uint8Array(await res.arrayBuffer());
-    onProgress(buf.length, buf.length);
+    onProgress(buf.length);
     return buf;
   }
+  // Content-Length can be the compressed size (GitHub Pages gzips), so collect chunks instead of pre-sizing.
   const reader = res.body.getReader();
-  const out = new Uint8Array(total);
+  const chunks = [];
   let got = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    out.set(value, got);
+    chunks.push(value);
     got += value.length;
-    onProgress(got, total);
+    onProgress(got);
   }
-  return out.subarray(0, got);
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.length;
+  }
+  return out;
 }
 
 async function loadModels() {
   ort.env.wasm.wasmPaths = new URL('ort/', location.href).href;
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   const opts = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
-  const files = [['damage', 'models/damage.onnx', 47.4], ['parts', 'models/parts.onnx', 41.8]];
-  const totalMb = files.reduce((s, f) => s + f[2], 0);
-  let doneMb = 0;
+  const files = [['damage', 'models/damage.onnx', 47383119], ['parts', 'models/parts.onnx', 41824621]];
+  const totalBytes = files.reduce((s, f) => s + f[2], 0);
+  const MB = 1e6;
+  let doneBytes = 0;
   const loaded = {};
-  for (const [key, url, mb] of files) {
-    const bytes = await fetchWithProgress(url, (got, total) => {
-      const p = (doneMb + (got / total) * mb) / totalMb;
-      setStatus(`Downloading AI models… ${Math.round(p * totalMb)} / ${Math.round(totalMb)} MB`, '', p);
+  for (const [key, url, size] of files) {
+    const bytes = await fetchWithProgress(url, (got) => {
+      const p = Math.min(1, (doneBytes + Math.min(got, size)) / totalBytes);
+      setStatus(`Downloading AI models… ${Math.round((p * totalBytes) / MB)} / ${Math.round(totalBytes / MB)} MB`, '', p);
     });
-    doneMb += mb;
-    setStatus(`Preparing ${key} model…`, '', doneMb / totalMb);
+    doneBytes += size;
+    setStatus(`Preparing ${key} model…`, '', doneBytes / totalBytes);
     loaded[key] = await ort.InferenceSession.create(bytes, opts);
   }
   return loaded;
