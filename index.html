@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Car Damage Inspector</title>
+<meta name="theme-color" content="#1F2D5C" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+<style>
+  :root {
+    --bg: #F4F5F8; --card: #FFFFFF; --text: #1C2024; --muted: #60646C; --line: #E0E1E6;
+    --accent: #1F2D5C; --accent-text: #FFFFFF; --ok: #18794E; --warn: #AD5700; --bad: #CE2C31;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111214; --card: #1B1D21; --text: #EDEEF0; --muted: #A0A4AB; --line: #2E3138;
+      --accent: #6E8BFF; --accent-text: #0B1020; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+  header { background: #1F2D5C; color: #fff; padding: 14px 16px; }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 2px 0 0; font-size: 12px; opacity: .8; }
+  main { max-width: 720px; margin: 0 auto; padding: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .status { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #F5A524; flex: none; }
+  .dot.ready { background: var(--ok); } .dot.err { background: var(--bad); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  label.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input[type=text] { width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px;
+    font-size: 16px; background: var(--bg); color: var(--text); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tile { position: relative; aspect-ratio: 4/3; border: 2px dashed var(--line); border-radius: 12px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--muted);
+    background: var(--bg); cursor: pointer; text-align: center; font-size: 14px; }
+  .tile.has { border-style: solid; border-color: var(--accent); }
+  .tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .tile .tag { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 12px;
+    padding: 2px 8px; border-radius: 8px; }
+  .tile .x { position: absolute; right: 6px; top: 6px; background: rgba(0,0,0,.65); color: #fff; border: 0;
+    width: 28px; height: 28px; border-radius: 50%; font-size: 16px; line-height: 28px; padding: 0; }
+  .tile .plus { font-size: 28px; line-height: 1; }
+  button.main { width: 100%; padding: 14px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-text);
+    font-size: 16px; font-weight: 600; }
+  button.main:disabled { opacity: .45; }
+  button.sec { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+    color: var(--text); font-size: 15px; font-weight: 600; }
+  .row { display: flex; gap: 10px; margin-top: 10px; }
+  .row > * { flex: 1; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .badge { display: inline-block; padding: 5px 12px; border-radius: 14px; color: #fff; font-weight: 700; font-size: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 8px; text-align: center; font-size: 11px; color: var(--muted); }
+  .stat b { display: block; font-size: 20px; color: var(--text); }
+  .warn { color: var(--warn); font-size: 13px; margin: 8px 0 0; }
+  h2 { font-size: 16px; margin: 18px 4px 8px; }
+  h3 { font-size: 15px; margin: 0 0 8px; }
+  .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tbl th, .tbl td { border-bottom: 1px solid var(--line); padding: 7px 4px; text-align: left; vertical-align: top; }
+  .tbl th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .wrap { overflow-x: auto; }
+  canvas.photo { width: 100%; height: auto; display: block; border-radius: 10px; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  .note { font-size: 12px; color: var(--warn); }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .overlay .box { background: var(--card); color: var(--text); border-radius: 14px; padding: 22px; width: min(320px, 86vw); text-align: center; }
+  .spinner { width: 34px; height: 34px; border: 4px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+    margin: 0 auto 12px; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Car Damage Inspector</h1>
+  <p>AI runs on this phone · photos never leave the device</p>
+</header>
+
+<main>
+  <div class="card">
+    <div class="status"><span id="dot" class="dot"></span><span id="statusText">Starting…</span></div>
+    <div id="barWrap" class="bar"><i id="bar"></i></div>
+  </div>
+
+  <section id="inspectView">
+    <div class="card">
+      <label class="field" for="vehicleId">Vehicle number (optional)</label>
+      <input id="vehicleId" type="text" placeholder="e.g. GJ01AB1234" autocomplete="off" />
+    </div>
+
+    <div class="card">
+      <h3>Photos</h3>
+      <div id="tiles" class="grid"></div>
+      <p class="hint">Tap a box to take a photo (or pick from gallery). Stand 2–3 m away so the whole side is visible. Add close-ups of damage with the last box.</p>
+    </div>
+
+    <button id="analyzeBtn" class="main" disabled>Analyze photos</button>
+    <p class="hint" style="text-align:center">Each photo takes about 10–30 seconds on a phone.</p>
+  </section>
+
+  <section id="reportView" class="hidden"></section>
+</main>
+
+<input id="fileInput" type="file" accept="image/*" class="hidden" />
+
+<div id="busy" class="overlay hidden">
+  <div class="box"><div class="spinner"></div><div id="busyText">Working…</div></div>
+</div>
+
+<script src="ort/ort.wasm.min.js"></script>
+<script src="lib/jspdf.umd.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
